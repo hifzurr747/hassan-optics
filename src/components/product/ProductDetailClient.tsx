@@ -1,28 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCartStore } from "@/lib/store";
-import { formatPrice } from "@/lib/utils";
-import { STORE_INFO, FREE_ACCESSORIES_NOTE } from "@/lib/constants";
+import { formatPrice, CUSTOM_PRESCRIPTION_LENS_PRICE } from "@/lib/utils";
+import { FREE_ACCESSORIES_NOTE } from "@/lib/constants";
 import SizeGuideModal from "@/components/product/SizeGuideModal";
-import ProductReviews from "@/components/product/ProductReviews";
+import ProductReviews, { SavedReview } from "@/components/product/ProductReviews";
 import ProductCard from "@/components/shop/ProductCard";
 import {
   ShieldCheck,
-  Truck,
   Sparkles,
   ShoppingBag,
   Zap,
   Check,
   Ruler,
-  Calendar,
   MapPin,
-  Clock,
   ArrowRight,
-  Info,
+  Heart,
+  FileText,
 } from "lucide-react";
 
 interface LensOption {
@@ -70,28 +68,45 @@ interface ProductDetailClientProps {
   };
   lensOptions: LensOption[];
   relatedProducts?: any[];
+  initialReviews?: SavedReview[];
 }
+
+const CUSTOM_RX_OPTION: LensOption = {
+  id: "custom-prescription-rx",
+  name: "Custom Prescription (Nazar Ka Number)",
+  price: CUSTOM_PRESCRIPTION_LENS_PRICE,
+  badge: "Power Lenses",
+  description: "Anti-glare prescription lenses cut to your exact SPH / CYL / PD eye number.",
+};
 
 export default function ProductDetailClient({
   product,
   lensOptions,
   relatedProducts = [],
+  initialReviews = [],
 }: ProductDetailClientProps) {
   const router = useRouter();
   const addItem = useCartStore((s) => s.addItem);
+  const toggleWishlist = useCartStore((s) => s.toggleWishlist);
+  const wishlist = useCartStore((s) => s.wishlist);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const isEyeglasses = product.category === "eyeglasses";
   const isSunglasses = product.category === "sunglasses";
   const isContactLenses = product.category === "contact-lenses";
+  const isOutOfStock = product.stockQuantity <= 0;
 
-  // States
+  const allEyeglassLenses = [...lensOptions, CUSTOM_RX_OPTION];
+
   const [selectedImage, setSelectedImage] = useState(0);
   const [selectedColor, setSelectedColor] = useState<string>(
     product.variants[0]?.colorName || "Standard"
   );
 
-  // Default lens selection:
-  // ONLY eyeglasses get the zero-power frame lens selector options.
   const defaultEyeglassLens =
     lensOptions.find((l) => l.name.includes("Blue Cut")) ||
     lensOptions[0] || {
@@ -119,16 +134,64 @@ export default function ProductDetailClient({
     isEyeglasses ? defaultEyeglassLens : defaultNonEyeglassLens
   );
 
+  // Prescription (Nazar ka number) fields
+  const [rxSendOnWhatsapp, setRxSendOnWhatsapp] = useState(false);
+  const [rxData, setRxData] = useState({
+    odSph: "",
+    odCyl: "",
+    odAxis: "",
+    osSph: "",
+    osCyl: "",
+    osAxis: "",
+    pd: "63",
+  });
+
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   const [isAdding, setIsAdding] = useState(false);
+  const [rxError, setRxError] = useState("");
 
   const activePrice = product.discountPrice ?? product.basePrice;
   const lensPrice = isEyeglasses ? selectedLens.price : 0;
   const totalPrice = (activePrice + lensPrice) * quantity;
   const hasDiscount = product.discountPrice && product.discountPrice < product.basePrice;
+  const isCustomRx = isEyeglasses && selectedLens.id === CUSTOM_RX_OPTION.id;
+  const savedInWishlist = mounted && (wishlist || []).some((w) => w.productId === product.id);
+
+  const buildPrescriptionSummary = (): string | null => {
+    if (!isCustomRx) return null;
+    if (rxSendOnWhatsapp) {
+      return "Custom Prescription (Parchi via Helpline)";
+    }
+    if (!rxData.odSph.trim() && !rxData.osSph.trim()) {
+      return "";
+    }
+    const right = `R(${rxData.odSph || "0"}/${rxData.odCyl || "0"}x${rxData.odAxis || "0"})`;
+    const left = `L(${rxData.osSph || "0"}/${rxData.osCyl || "0"}x${rxData.osAxis || "0"})`;
+    return `Custom Prescription [${right} ${left} PD:${rxData.pd || "63"}]`;
+  };
 
   const handleAddToCart = (redirectAfter = false) => {
+    if (isOutOfStock) return;
+    setRxError("");
+
+    let finalLensLabel = isEyeglasses
+      ? selectedLens.name
+      : isSunglasses
+      ? "UV400 Polarized (Included)"
+      : "Standard Pack";
+
+    if (isCustomRx) {
+      const rxSummary = buildPrescriptionSummary();
+      if (!rxSummary) {
+        setRxError(
+          "Baraye meharbani apna Right/Left SPH eye number likhein ya 'Parchi WhatsApp par bhejunga' tick karein."
+        );
+        return;
+      }
+      finalLensLabel = rxSummary;
+    }
+
     setIsAdding(true);
     addItem({
       productId: product.id,
@@ -137,14 +200,10 @@ export default function ProductDetailClient({
       brand: product.brand,
       image: product.images[0]?.url || "",
       selectedColor: product.variants.length > 0 ? selectedColor : undefined,
-      lensOption: isEyeglasses
-        ? selectedLens.name
-        : isSunglasses
-        ? "UV400 Polarized (Included)"
-        : "Standard Pack",
+      lensOption: finalLensLabel,
       lensPrice: isEyeglasses ? selectedLens.price : 0,
       unitPrice: activePrice,
-      quantity,
+      quantity: Math.min(quantity, Math.max(1, product.stockQuantity)),
     });
 
     setTimeout(() => {
@@ -171,7 +230,6 @@ export default function ProductDetailClient({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 bg-white rounded-2xl sm:rounded-3xl p-4 sm:p-8 border border-slate-200 shadow-xs">
           {/* Images Column */}
           <div className="lg:col-span-6 space-y-4">
-            {/* Primary Display */}
             <div className="relative aspect-square sm:aspect-[4/3] rounded-xl sm:rounded-2xl overflow-hidden bg-slate-100 border border-slate-200">
               <Image
                 src={
@@ -183,11 +241,38 @@ export default function ProductDetailClient({
                 priority
                 className="object-cover object-center"
               />
-              {hasDiscount && (
+              {isOutOfStock ? (
+                <div className="absolute top-4 left-4 bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-md shadow-sm">
+                  OUT OF STOCK
+                </div>
+              ) : hasDiscount ? (
                 <div className="absolute top-4 left-4 bg-[#F15A24] text-white text-xs font-bold px-3 py-1 rounded-md shadow-sm">
                   SALE
                 </div>
-              )}
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() =>
+                  toggleWishlist({
+                    productId: product.id,
+                    slug: product.slug,
+                    name: product.name,
+                    brand: product.brand,
+                    price: activePrice,
+                    image: product.images[0]?.url || "",
+                    category: product.category,
+                  })
+                }
+                aria-label="Save Frame"
+                className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/90 hover:bg-white shadow-md flex items-center justify-center cursor-pointer transition"
+              >
+                <Heart
+                  className={`w-5 h-5 ${
+                    savedInWishlist ? "fill-[#F15A24] text-[#F15A24]" : "text-slate-600"
+                  }`}
+                />
+              </button>
             </div>
 
             {/* Thumbnails */}
@@ -197,7 +282,7 @@ export default function ProductDetailClient({
                   <button
                     key={img.id || idx}
                     onClick={() => setSelectedImage(idx)}
-                    className={`relative w-20 h-16 rounded-xl overflow-hidden border-2 transition-all shrink-0 ${
+                    className={`relative w-20 h-16 rounded-xl overflow-hidden border-2 transition-all shrink-0 cursor-pointer ${
                       selectedImage === idx
                         ? "border-[#F15A24] ring-2 ring-[#F15A24]/20"
                         : "border-slate-200 hover:border-slate-400 opacity-70 hover:opacity-100"
@@ -215,43 +300,31 @@ export default function ProductDetailClient({
             )}
 
             {/* Free Accessories Box */}
-            {isContactLenses ? (
-              <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 flex items-start gap-3">
-                <Sparkles className="w-5 h-5 text-[#F15A24] shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
-                    Free Antimicrobial Lens Case Included
-                  </h4>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Every order includes a sterile leakproof contact lens storage case automatically at Rs. 0.
-                  </p>
-                </div>
+            <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 flex items-start gap-3">
+              <Sparkles className="w-5 h-5 text-[#F15A24] shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
+                  {isContactLenses
+                    ? "Free Antimicrobial Lens Case Included"
+                    : FREE_ACCESSORIES_NOTE.title}
+                </h4>
+                <p className="text-xs text-slate-600 mt-1">
+                  {isContactLenses
+                    ? "Every order includes a sterile leakproof contact lens storage case automatically at Rs. 0."
+                    : "Magnetic protective hard case + ultra-fine scratchless cloth included in every parcel automatically at Rs. 0."}
+                </p>
               </div>
-            ) : (
-              <div className="bg-orange-50/70 border border-orange-200 rounded-2xl p-4 flex items-start gap-3">
-                <Sparkles className="w-5 h-5 text-[#F15A24] shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
-                    {FREE_ACCESSORIES_NOTE.title}
-                  </h4>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Magnetic protective hard case + ultra-fine scratchless cloth included in every parcel automatically at Rs. 0.
-                  </p>
-                </div>
-              </div>
-            )}
+            </div>
 
-            {/* Prescription Store Visit Callout */}
+            {/* Store Visit Callout */}
             <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-start justify-between gap-3 shadow-md">
               <div className="space-y-1">
                 <div className="text-[11px] font-bold text-orange-400 uppercase tracking-wider flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5" />
-                  {isContactLenses ? "Need Prescription Contact Lenses?" : "Need Optical Power Cutting?"}
+                  Computerized Eye Testing — Mianwali
                 </div>
                 <p className="text-xs text-slate-300">
-                  {isContactLenses
-                    ? "We test cornea curvature and eyesight computerized in our Faisal Plaza, Mianwali store for customized vision."
-                    : "We test eyes computerized in our Faisal Plaza, Mianwali store. Online frames are Zero-Power / Screen Protection."}
+                  Apna nazar ka number check karwane ke liye Faisal Plaza, Gulburg Chowk, Mianwali store visit karein ya upar Custom Prescription select karein.
                 </p>
               </div>
               <Link
@@ -265,15 +338,20 @@ export default function ProductDetailClient({
 
           {/* Details & Options Column */}
           <div className="lg:col-span-6 flex flex-col space-y-6">
-            {/* Title & Brand */}
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#F15A24]">
                   {product.brand}
                 </span>
-                <span className="text-xs text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
-                  In Stock ({product.stockQuantity} available)
-                </span>
+                {isOutOfStock ? (
+                  <span className="text-xs text-red-700 bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-md font-bold">
+                    Out of Stock
+                  </span>
+                ) : (
+                  <span className="text-xs text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md font-semibold">
+                    In Stock ({product.stockQuantity} available)
+                  </span>
+                )}
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2A4A] tracking-tight">
                 {product.name}
@@ -285,9 +363,9 @@ export default function ProductDetailClient({
               <div>
                 <span className="text-xs text-slate-500 block">
                   {isEyeglasses
-                    ? "Total Price (Frame + Lens):"
+                    ? "Total Price (Frame + Selected Lens):"
                     : isSunglasses
-                    ? "Total Price (Frame + UV Lenses):"
+                    ? "Total Price (Frame + UV400 Lenses):"
                     : "Total Price:"}
                 </span>
                 <div className="flex items-baseline gap-2">
@@ -308,7 +386,7 @@ export default function ProductDetailClient({
                 <span className="text-xs font-bold text-emerald-600 block">
                   {totalPrice >= 3000 ? "FREE Nationwide Delivery" : "Flat Rs. 250 Delivery"}
                 </span>
-                <span className="text-[11px] text-slate-400">Cash on Delivery (COD)</span>
+                <span className="text-[11px] text-slate-400">COD & JazzCash/EasyPaisa</span>
               </div>
             </div>
 
@@ -328,7 +406,7 @@ export default function ProductDetailClient({
                         key={v.id}
                         type="button"
                         onClick={() => setSelectedColor(v.colorName)}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all ${
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
                           isSelected
                             ? "border-[#1B2A4A] bg-[#1B2A4A] text-white shadow-xs"
                             : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
@@ -346,26 +424,28 @@ export default function ProductDetailClient({
               </div>
             )}
 
-            {/* 1-Click Zero-Power Lens Add-on Selector (ONLY for Eyeglasses) */}
-            {isEyeglasses && lensOptions.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-2">
+            {/* Lens Selector (Zero-Power + Custom Prescription Nazar Ka Number!) */}
+            {isEyeglasses && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-[#F15A24]" />
-                    Choose Zero-Power Lens Option:
+                    Choose Lens Type (Zero-Power or Nazar Ka Number):
                   </span>
-                  <span className="text-[11px] text-slate-400">Zero power • Ready to wear</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {lensOptions.map((lens) => {
+                  {allEyeglassLenses.map((lens) => {
                     const isSelected = selectedLens.id === lens.id;
                     return (
                       <button
                         key={lens.id}
                         type="button"
-                        onClick={() => setSelectedLens(lens)}
-                        className={`text-left p-3 rounded-xl border transition-all relative flex flex-col justify-between ${
+                        onClick={() => {
+                          setSelectedLens(lens);
+                          setRxError("");
+                        }}
+                        className={`text-left p-3 rounded-xl border transition-all relative flex flex-col justify-between cursor-pointer ${
                           isSelected
                             ? "border-[#1B2A4A] bg-blue-50/50 ring-2 ring-[#1B2A4A]/20"
                             : "border-slate-200 hover:border-slate-300 bg-white"
@@ -394,11 +474,109 @@ export default function ProductDetailClient({
                     );
                   })}
                 </div>
+
+                {/* Custom Prescription Eye Power Box */}
+                {isCustomRx && (
+                  <div className="p-4 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-3 animate-in fade-in duration-200">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#1B2A4A] flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-[#F15A24]" />
+                        Enter Eye Prescription (Nazar Ka Number)
+                      </span>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-xs text-slate-700 font-medium cursor-pointer bg-white p-2.5 rounded-xl border border-orange-200">
+                      <input
+                        type="checkbox"
+                        checked={rxSendOnWhatsapp}
+                        onChange={(e) => setRxSendOnWhatsapp(e.target.checked)}
+                        className="rounded accent-[#F15A24]"
+                      />
+                      <span>
+                        Main order place karne ke baad prescription parchi ki photo Order ID ke sath Helpline par bhej dunga
+                      </span>
+                    </label>
+
+                    {!rxSendOnWhatsapp && (
+                      <div className="space-y-2.5 text-xs">
+                        <div className="grid grid-cols-4 gap-2 items-center font-bold text-slate-600 text-[11px]">
+                          <span>Eye</span>
+                          <span>SPH (Power)</span>
+                          <span>CYL</span>
+                          <span>AXIS</span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 items-center">
+                          <span className="font-bold text-slate-800">Right (OD)</span>
+                          <input
+                            type="text"
+                            placeholder="-1.50"
+                            value={rxData.odSph}
+                            onChange={(e) => setRxData({ ...rxData, odSph: e.target.value })}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="-0.50"
+                            value={rxData.odCyl}
+                            onChange={(e) => setRxData({ ...rxData, odCyl: e.target.value })}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="180"
+                            value={rxData.odAxis}
+                            onChange={(e) => setRxData({ ...rxData, odAxis: e.target.value })}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 items-center">
+                          <span className="font-bold text-slate-800">Left (OS)</span>
+                          <input
+                            type="text"
+                            placeholder="-1.25"
+                            value={rxData.osSph}
+                            onChange={(e) => setRxData({ ...rxData, osSph: e.target.value })}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="-0.25"
+                            value={rxData.osCyl}
+                            onChange={(e) => setRxData({ ...rxData, osCyl: e.target.value })}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                          <input
+                            type="text"
+                            placeholder="90"
+                            value={rxData.osAxis}
+                            onChange={(e) => setRxData({ ...rxData, osAxis: e.target.value })}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                        </div>
+                        <div className="flex items-center gap-3 pt-1">
+                          <span className="font-bold text-slate-700">PD (Pupillary Distance mm):</span>
+                          <input
+                            type="text"
+                            placeholder="63"
+                            value={rxData.pd}
+                            onChange={(e) => setRxData({ ...rxData, pd: e.target.value })}
+                            className="w-20 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {rxError && (
+                      <p className="text-xs font-semibold text-red-600">{rxError}</p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             {/* Frame Dimensions & Size Guide Trigger */}
-            {(isEyeglasses || isSunglasses) && (product.lensWidth || product.bridgeWidth || product.templeLength) ? (
+            {(isEyeglasses || isSunglasses) &&
+            (product.lensWidth || product.bridgeWidth || product.templeLength) ? (
               <div className="pt-2 flex items-center justify-between text-xs text-slate-600 border-t border-slate-100">
                 <div className="flex items-center gap-3">
                   {product.lensWidth && <span>Lens: <strong>{product.lensWidth}mm</strong></span>}
@@ -408,84 +586,84 @@ export default function ProductDetailClient({
                 <button
                   type="button"
                   onClick={() => setIsSizeGuideOpen(true)}
-                  className="inline-flex items-center gap-1 text-[#F15A24] font-semibold hover:underline"
+                  className="inline-flex items-center gap-1 text-[#F15A24] font-semibold hover:underline cursor-pointer"
                 >
                   <Ruler className="w-3.5 h-3.5" />
                   <span>Size Guide</span>
                 </button>
               </div>
-            ) : isContactLenses ? (
-              <div className="pt-2 flex items-center justify-between text-xs text-slate-600 border-t border-slate-100">
-                <div className="flex items-center gap-2 text-slate-700 font-medium">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>100% Sterile & Sealed Eye Care</span>
-                </div>
-                <span className="text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-0.5 rounded-full text-[11px]">
-                  Ready to Dispatch
-                </span>
-              </div>
             ) : null}
 
             {/* Quantity Selector & Action Buttons */}
             <div className="space-y-3 pt-2">
-              <div className="flex items-center gap-4">
-                <span className="text-xs font-bold text-slate-700">Quantity:</span>
-                <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white">
-                  <button
-                    type="button"
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-bold"
-                  >
-                    -
-                  </button>
-                  <span className="px-3 py-1.5 text-xs font-bold text-slate-900 w-8 text-center">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setQuantity((q) => Math.min(10, q + 1))}
-                    className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-bold"
-                  >
-                    +
-                  </button>
+              {!isOutOfStock && (
+                <div className="flex items-center gap-4">
+                  <span className="text-xs font-bold text-slate-700">Quantity:</span>
+                  <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white">
+                    <button
+                      type="button"
+                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <span className="px-3 py-1.5 text-xs font-bold text-slate-900 w-8 text-center">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuantity((q) => Math.min(Math.min(10, product.stockQuantity), q + 1))
+                      }
+                      className="px-3 py-1.5 text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              {/* Virtual Try-On Button (Only for Eyeglasses and Sunglasses) */}
+              {/* Virtual Try-On Button */}
               {product.category !== "contact-lenses" && (
                 <Link
                   href={`/virtual-try-on?frame=${product.slug}`}
                   className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-gradient-to-r from-orange-50 via-amber-50 to-orange-50 hover:from-orange-100 hover:to-amber-100 text-[#F15A24] font-extrabold text-xs sm:text-sm rounded-xl border border-orange-200 shadow-xs hover:shadow-md transition-all group"
                 >
                   <Sparkles className="w-4 h-4 text-[#F15A24] group-hover:rotate-12 transition-transform" />
-                  <span>👓 Try On Your Face (Virtual Mirror)</span>
+                  <span>👓 Try On Your Face (AI Virtual Mirror)</span>
                 </Link>
               )}
 
               {/* Action Buttons */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => handleAddToCart(false)}
-                  disabled={isAdding}
-                  className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#1B2A4A] text-white font-bold text-sm rounded-xl hover:bg-[#15223c] transition-all shadow-md hover:shadow-lg disabled:opacity-50"
-                >
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>{isAdding ? "Adding..." : "Add to Cart"}</span>
-                </button>
+              {isOutOfStock ? (
+                <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-center text-xs font-bold text-red-700">
+                  Yeh item filhal Out of Stock hai. Naya stock jald Mianwali store se update hoga!
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleAddToCart(false)}
+                    disabled={isAdding}
+                    className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#1B2A4A] text-white font-bold text-sm rounded-xl hover:bg-[#15223c] transition-all shadow-md hover:shadow-lg disabled:opacity-50 cursor-pointer"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>{isAdding ? "Adding..." : "Add to Cart"}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleAddToCart(true)}
-                  className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#F15A24] text-white font-bold text-sm rounded-xl hover:bg-[#d94b1a] transition-all shadow-md hover:shadow-lg shadow-orange-950/20"
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>Buy Now (Cash on Delivery)</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAddToCart(true)}
+                    className="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-[#F15A24] text-white font-bold text-sm rounded-xl hover:bg-[#d94b1a] transition-all shadow-md hover:shadow-lg shadow-orange-950/20 cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4" />
+                    <span>Buy Now (COD)</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            {/* Description & Specifications Accordion */}
+            {/* Description & Specifications */}
             <div className="pt-4 border-t border-slate-100 space-y-3 text-xs text-slate-600">
               <div>
                 <h4 className="font-bold text-slate-900 text-sm mb-1">Product Description</h4>
@@ -494,7 +672,9 @@ export default function ProductDetailClient({
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2">
                 <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                  <div className="text-slate-400 text-[10px]">{isContactLenses ? "Formula / Type" : "Material"}</div>
+                  <div className="text-slate-400 text-[10px]">
+                    {isContactLenses ? "Formula / Type" : "Material"}
+                  </div>
                   <div className="font-semibold text-slate-800">
                     {product.material || (isContactLenses ? "HydraGlyde Formula" : "Premium Acetate")}
                   </div>
@@ -519,8 +699,13 @@ export default function ProductDetailClient({
           </div>
         </div>
 
-        {/* Customer Reviews Section */}
-        <ProductReviews productName={product.name} />
+        {/* Real & Category-Accurate Customer Reviews Section */}
+        <ProductReviews
+          productId={product.id}
+          productName={product.name}
+          category={product.category}
+          initialReviews={initialReviews}
+        />
 
         {/* Similar Products */}
         {relatedProducts.length > 0 && (
@@ -555,7 +740,6 @@ export default function ProductDetailClient({
           </div>
         )}
 
-        {/* Size Guide Modal */}
         <SizeGuideModal
           isOpen={isSizeGuideOpen}
           onClose={() => setIsSizeGuideOpen(false)}

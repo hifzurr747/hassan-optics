@@ -10,11 +10,13 @@ import {
   Send,
   CheckCircle,
   MessageCircle,
-  HelpCircle,
+  AlertCircle,
 } from "lucide-react";
 
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
   const [formData, setFormData] = useState({
     name: "",
     contact: "",
@@ -22,9 +24,33 @@ export default function ContactPage() {
     message: "",
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    setErrorMsg("");
+    setSubmitting(true);
+
+    try {
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Could not send message.");
+      }
+      setSubmitted(true);
+      setFormData({
+        name: "",
+        contact: "",
+        subject: "Order Inquiry",
+        message: "",
+      });
+    } catch (err: any) {
+      setErrorMsg(err.message || "Failed to send message. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -110,13 +136,13 @@ export default function ContactPage() {
                 <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
                   <CheckCircle className="w-8 h-8" />
                 </div>
-                <h3 className="text-xl font-bold text-slate-900">Message Received!</h3>
+                <h3 className="text-xl font-bold text-slate-900">Message Saved & Sent!</h3>
                 <p className="text-slate-600 text-xs sm:text-sm max-w-sm mx-auto">
-                  Shukriya! Our optical support team at Faisal Plaza will contact you within working hours.
+                  Shukriya! Aapka message hamaray Mianwali store support dashboard mein save ho chuka hai. Hamari team jald rabta karegi.
                 </p>
                 <button
                   onClick={() => setSubmitted(false)}
-                  className="mt-4 px-5 py-2 bg-[#1B2A4A] text-white text-xs font-semibold rounded-lg hover:bg-[#F15A24] transition-colors"
+                  className="mt-4 px-5 py-2 bg-[#1B2A4A] text-white text-xs font-semibold rounded-lg hover:bg-[#F15A24] transition-colors cursor-pointer"
                 >
                   Send Another Inquiry
                 </button>
@@ -124,6 +150,13 @@ export default function ContactPage() {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <h3 className="text-lg font-bold text-[#1B2A4A] mb-2">Send an Online Message</h3>
+
+                {errorMsg && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{errorMsg}</span>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -146,7 +179,7 @@ export default function ContactPage() {
                   <input
                     type="text"
                     required
-                    placeholder="0300-1234567 or email@domain.com"
+                    placeholder="0311-0073721 or email@domain.com"
                     value={formData.contact}
                     onChange={(e) => setFormData({ ...formData, contact: e.target.value })}
                     className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-hidden focus:border-[#F15A24]"
@@ -185,10 +218,11 @@ export default function ContactPage() {
 
                 <button
                   type="submit"
-                  className="w-full py-3 bg-[#F15A24] hover:bg-[#d94b1a] text-white font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
+                  disabled={submitting}
+                  className="w-full py-3 bg-[#F15A24] hover:bg-[#d94b1a] disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
-                  <span>Send Message to Support</span>
+                  <span>{submitting ? "Sending..." : "Send Message to Support"}</span>
                 </button>
               </form>
             )}

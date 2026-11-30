@@ -3,35 +3,38 @@ import Link from "next/link";
 import { formatPrice } from "@/lib/utils";
 import {
   ShoppingBag,
-  DollarSign,
   Truck,
   Calendar,
-  Layers,
   ArrowRight,
   Printer,
-  Eye,
   PlusCircle,
+  MessageSquare,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboardPage() {
-  const [totalOrders, orders, productsCount, appointmentsCount] = await Promise.all([
+  const [totalOrders, orders, appointmentsCount, recentMessages] = await Promise.all([
     prisma.order.count(),
     prisma.order.findMany({
-      take: 5,
+      take: 6,
       orderBy: { createdAt: "desc" },
       include: { items: true },
     }),
-    prisma.product.count(),
     prisma.eyeTestAppointment.count(),
+    prisma.contactMessage.findMany({
+      take: 5,
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
 
-  const totalRevenue = (
-    await prisma.order.aggregate({
-      _sum: { totalAmount: true },
-    })
-  )._sum.totalAmount || 0;
+  const totalRevenue =
+    (
+      await prisma.order.aggregate({
+        where: { status: { not: "CANCELLED" } },
+        _sum: { totalAmount: true },
+      })
+    )._sum.totalAmount || 0;
 
   const pendingOrders = await prisma.order.count({
     where: { status: "CONFIRMED" },
@@ -73,10 +76,11 @@ export default async function AdminDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-xs font-semibold text-slate-400">Total COD Revenue</div>
+            <div className="text-xs font-semibold text-slate-400">Active Net Revenue</div>
             <div className="text-xl sm:text-2xl font-extrabold text-[#1B2A4A] mt-1">
               {formatPrice(totalRevenue)}
             </div>
+            <div className="text-[10px] text-slate-400">Excludes cancelled orders</div>
           </div>
           <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center font-bold">
             Rs
@@ -125,7 +129,7 @@ export default async function AdminDashboardPage() {
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 className="font-bold text-[#1B2A4A] text-base">Recent Online Orders</h2>
-            <p className="text-xs text-slate-500">Live COD customer bookings awaiting fulfillment</p>
+            <p className="text-xs text-slate-500">Live customer bookings awaiting fulfillment</p>
           </div>
           <Link
             href="/admin/orders"
@@ -171,6 +175,8 @@ export default async function AdminDashboardPage() {
                           ? "bg-blue-100 text-blue-800"
                           : o.status === "PACKED"
                           ? "bg-amber-100 text-amber-800"
+                          : o.status === "CANCELLED"
+                          ? "bg-red-100 text-red-800"
                           : "bg-slate-100 text-slate-800"
                       }`}
                     >
@@ -192,6 +198,49 @@ export default async function AdminDashboardPage() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Customer Support Inquiries Section */}
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <MessageSquare className="w-5 h-5 text-[#F15A24]" />
+            <div>
+              <h2 className="font-bold text-[#1B2A4A] text-base">Customer Contact Inquiries</h2>
+              <p className="text-xs text-slate-500">Messages submitted through the Contact Us page</p>
+            </div>
+          </div>
+        </div>
+
+        {recentMessages.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-400">
+            No customer inquiries submitted yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {recentMessages.map((msg) => (
+              <div key={msg.id} className="p-5 hover:bg-slate-50 transition space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900">{msg.name}</span>
+                    <span className="text-slate-400">•</span>
+                    <span className="font-mono text-[#F15A24] font-semibold">{msg.contact}</span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                      {msg.subject}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    {new Date(msg.createdAt).toLocaleString("en-PK", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed">{msg.message}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

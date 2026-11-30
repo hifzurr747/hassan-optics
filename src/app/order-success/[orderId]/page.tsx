@@ -1,18 +1,15 @@
 import prisma from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { formatPrice } from "@/lib/utils";
-import { STORE_INFO, FREE_ACCESSORIES_NOTE } from "@/lib/constants";
+import { formatPrice, maskAddress, maskPhone } from "@/lib/utils";
+import { STORE_INFO } from "@/lib/constants";
+import { verifyOrderReceiptToken } from "@/lib/adminAuth";
 import PrintButton from "./PrintButton";
 import {
   CheckCircle,
   Truck,
   Sparkles,
-  MapPin,
-  Phone,
-  ArrowRight,
-  ShieldCheck,
-  Package,
+  Lock,
 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -21,13 +18,20 @@ interface OrderSuccessPageProps {
   params: Promise<{
     orderId: string;
   }>;
+  searchParams: Promise<{
+    t?: string;
+  }>;
 }
 
-export default async function OrderSuccessPage({ params }: OrderSuccessPageProps) {
+export default async function OrderSuccessPage({
+  params,
+  searchParams,
+}: OrderSuccessPageProps) {
   const { orderId } = await params;
+  const { t } = await searchParams;
 
   const order = await prisma.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId.toUpperCase() },
     include: {
       items: true,
       statusHistory: { orderBy: { timestamp: "desc" } },
@@ -37,6 +41,15 @@ export default async function OrderSuccessPage({ params }: OrderSuccessPageProps
   if (!order) {
     notFound();
   }
+
+  const isVerifiedBuyer = await verifyOrderReceiptToken(order.id, t);
+  const displayName = isVerifiedBuyer
+    ? order.customerName
+    : `${order.customerName.split(" ")[0]} ***`;
+  const displayPhone = isVerifiedBuyer ? order.phone : maskPhone(order.phone);
+  const displayAddress = isVerifiedBuyer
+    ? order.address
+    : maskAddress(order.address, order.city);
 
   return (
     <div className="bg-slate-50 min-h-screen py-10 md:py-16">
@@ -52,11 +65,11 @@ export default async function OrderSuccessPage({ params }: OrderSuccessPageProps
           </span>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1B2A4A] mb-2">
-            Shukriya, {order.customerName}!
+            Shukriya, {displayName}!
           </h1>
 
           <p className="text-slate-600 text-xs sm:text-sm max-w-lg mx-auto mb-6">
-            Aapka Hassan Optics COD order record ho chuka hai. Parcel pack kar ke courier rider ke hawale kiya ja raha hai.
+            Aapka Hassan Optics order record ho chuka hai. Parcel pack kar ke courier rider ke hawale kiya ja raha hai.
           </p>
 
           <div className="inline-flex items-center gap-2 bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-700">
@@ -65,7 +78,7 @@ export default async function OrderSuccessPage({ params }: OrderSuccessPageProps
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <PrintButton />
+            {isVerifiedBuyer && <PrintButton />}
             <Link
               href={`/track-order?id=${order.id}`}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1B2A4A] hover:bg-[#F15A24] text-white font-semibold text-xs transition-colors"
@@ -96,23 +109,49 @@ export default async function OrderSuccessPage({ params }: OrderSuccessPageProps
                 Placed on {new Date(order.createdAt).toLocaleDateString("en-PK", { dateStyle: "long" })}
               </div>
             </div>
-            <span className="px-3 py-1 bg-blue-50 text-[#1B2A4A] text-xs font-bold rounded-lg border border-blue-100">
+            <span
+              className={`px-3 py-1 text-xs font-bold rounded-lg border ${
+                order.status === "CANCELLED"
+                  ? "bg-red-50 text-red-700 border-red-200"
+                  : "bg-blue-50 text-[#1B2A4A] border-blue-100"
+              }`}
+            >
               {order.status}
             </span>
           </div>
+
+          {!isVerifiedBuyer && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+              <span>
+                Customer privacy ke liye address aur phone mask kiye gaye hain. Full details dekhne ke liye{" "}
+                <Link href={`/track-order?id=${order.id}`} className="text-[#F15A24] font-semibold underline">
+                  Track Order
+                </Link>{" "}
+                par apna phone number enter karein.
+              </span>
+            </div>
+          )}
 
           {/* Delivery Target */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-2xl border border-slate-200">
             <div>
               <span className="font-bold text-slate-700 block mb-1">Delivering To:</span>
-              <div className="font-medium text-slate-900">{order.customerName}</div>
-              <div className="text-slate-600">{order.address}</div>
+              <div className="font-medium text-slate-900">{displayName}</div>
+              <div className="text-slate-600">{displayAddress}</div>
               <div className="font-semibold text-slate-800">{order.city}</div>
             </div>
             <div>
               <span className="font-bold text-slate-700 block mb-1">Contact & Payment:</span>
-              <div className="text-slate-800">Phone: <strong>{order.phone}</strong></div>
-              <div className="text-slate-800">Method: <strong>Cash on Delivery (COD)</strong></div>
+              <div className="text-slate-800">Phone: <strong>{displayPhone}</strong></div>
+              <div className="text-slate-800">
+                Method:{" "}
+                <strong>
+                  {order.paymentMethod === "COD"
+                    ? "Cash on Delivery (COD)"
+                    : `${order.paymentMethod} Advance`}
+                </strong>
+              </div>
               {order.courierName && (
                 <div className="text-slate-800 mt-1">Courier: <strong>{order.courierName}</strong></div>
               )}
@@ -163,7 +202,11 @@ export default async function OrderSuccessPage({ params }: OrderSuccessPageProps
             </div>
 
             <div className="flex justify-between text-base font-extrabold text-[#1B2A4A] pt-3 border-t border-slate-200">
-              <span>Total Payable to Courier Rider:</span>
+              <span>
+                {order.paymentMethod === "COD"
+                  ? "Total Payable to Courier Rider:"
+                  : "Total Order Amount:"}
+              </span>
               <span className="text-lg text-[#F15A24]">{formatPrice(order.totalAmount)}</span>
             </div>
           </div>
@@ -173,27 +216,16 @@ export default async function OrderSuccessPage({ params }: OrderSuccessPageProps
             <div>
               <div className="text-xs font-bold text-orange-400">Need Computerized Eye Testing?</div>
               <div className="text-[11px] text-slate-300">
-                Visit Hassan Optics at Faisal Plaza, Gulburg Chowk, Mianwali.
+                Visit Hassan Optics at {STORE_INFO.address}.
               </div>
             </div>
             <Link
               href="/book-eye-test"
-              className="px-3 py-2 bg-white/10 hover:bg-[#F15A24] text-white text-xs font-semibold rounded-lg shrink-0 transition-colors"
+              className="px-4 py-2 bg-[#F15A24] hover:bg-[#d94b1a] text-white text-xs font-bold rounded-xl shrink-0 transition-colors"
             >
-              Book Test
+              Book Slot
             </Link>
           </div>
-        </div>
-
-        {/* Back to Home CTA */}
-        <div className="text-center mt-8">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#1B2A4A] hover:text-[#F15A24] transition-colors"
-          >
-            <span>Return to Home</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
         </div>
       </div>
     </div>

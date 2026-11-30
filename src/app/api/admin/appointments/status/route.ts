@@ -1,7 +1,11 @@
 import prisma from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { requireAdminApiAuth } from "@/lib/adminAuth";
 
 export async function POST(request: Request) {
+  const authError = await requireAdminApiAuth(request);
+  if (authError) return authError;
+
   try {
     const { appointmentId, status, notes } = await request.json();
 

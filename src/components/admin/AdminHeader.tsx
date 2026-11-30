@@ -4,7 +4,6 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Glasses,
   LayoutDashboard,
   ShoppingBag,
   Calendar,
@@ -29,16 +28,15 @@ export default function AdminHeader() {
 
   const navLinks = [
     { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
-    { label: "Orders (COD)", href: "/admin/orders", icon: ShoppingBag },
-    { label: "Products & Stock", href: "/admin/products", icon: Layers },
-    { label: "Eye Test Bookings", href: "/admin/appointments", icon: Calendar },
+    { label: "Orders", href: "/admin/orders", icon: ShoppingBag },
+    { label: "Products", href: "/admin/products", icon: Layers },
+    { label: "Appointments", href: "/admin/appointments", icon: Calendar },
   ];
 
   return (
     <header className="bg-[#1B2A4A] text-white border-b border-slate-700 sticky top-0 z-40">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Logo & Portal Tag */}
           <div className="flex items-center gap-3 shrink-0">
             <Link href="/admin" className="flex items-center gap-2.5">
               <div className="relative w-9 h-9 rounded-lg overflow-hidden bg-white p-1 shrink-0 shadow-xs border border-white/20">
@@ -61,7 +59,6 @@ export default function AdminHeader() {
             </Link>
           </div>
 
-          {/* Navigation Links */}
           <nav className="hidden md:flex items-center gap-1">
             {navLinks.map((link) => {
               const Icon = link.icon;
@@ -87,7 +84,6 @@ export default function AdminHeader() {
             })}
           </nav>
 
-          {/* Storefront Link & Logout */}
           <div className="flex items-center gap-3">
             <Link
               href="/"
@@ -100,12 +96,37 @@ export default function AdminHeader() {
 
             <button
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-500/20 text-red-300 hover:bg-red-500 hover:text-white rounded-lg text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-500/20 text-red-300 hover:bg-red-500 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Logout</span>
             </button>
           </div>
+        </div>
+
+        {/* Mobile Admin Nav Row */}
+        <div className="md:hidden flex items-center gap-1.5 pb-2.5 overflow-x-auto">
+          {navLinks.map((link) => {
+            const Icon = link.icon;
+            const isActive =
+              link.href === "/admin"
+                ? pathname === "/admin"
+                : pathname.startsWith(link.href);
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 ${
+                  isActive
+                    ? "bg-[#F15A24] text-white"
+                    : "bg-white/10 text-slate-200"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{link.label}</span>
+              </Link>
+            );
+          })}
         </div>
       </div>
     </header>

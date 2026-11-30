@@ -11,14 +11,25 @@ export interface CartItem {
   brand: string;
   image: string;
   selectedColor?: string;
-  lensOption: string; // e.g. "Frame Only", "Zero-Power Blue Light Block"
+  lensOption: string;
   lensPrice: number;
   unitPrice: number;
   quantity: number;
 }
 
+export interface WishlistItem {
+  productId: string;
+  slug: string;
+  name: string;
+  brand: string;
+  price: number;
+  image: string;
+  category: string;
+}
+
 interface CartStore {
   items: CartItem[];
+  wishlist: WishlistItem[];
   isCartOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
@@ -29,12 +40,15 @@ interface CartStore {
   clearCart: () => void;
   getSubtotal: () => number;
   getItemCount: () => number;
+  toggleWishlist: (item: WishlistItem) => void;
+  isWishlisted: (productId: string) => boolean;
 }
 
 export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
       items: [],
+      wishlist: [],
       isCartOpen: false,
 
       openCart: () => set({ isCartOpen: true }),
@@ -87,6 +101,23 @@ export const useCartStore = create<CartStore>()(
 
       getItemCount: () => {
         return get().items.reduce((count, item) => count + item.quantity, 0);
+      },
+
+      toggleWishlist: (item) => {
+        const exists = (get().wishlist || []).some((w) => w.productId === item.productId);
+        if (exists) {
+          set({
+            wishlist: (get().wishlist || []).filter((w) => w.productId !== item.productId),
+          });
+        } else {
+          set({
+            wishlist: [item, ...(get().wishlist || [])],
+          });
+        }
+      },
+
+      isWishlisted: (productId) => {
+        return (get().wishlist || []).some((w) => w.productId === productId);
       },
     }),
     {

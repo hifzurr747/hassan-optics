@@ -4,8 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatPrice } from "@/lib/utils";
-import { Trash2, Save, ExternalLink } from "lucide-react";
+import { Trash2, Save, ExternalLink, Pencil, Check } from "lucide-react";
 
 interface ProductRowProps {
   product: {
@@ -26,19 +25,27 @@ export default function ProductRow({ product }: ProductRowProps) {
   const [stock, setStock] = useState(product.stockQuantity);
   const [basePrice, setBasePrice] = useState(product.basePrice);
   const [saving, setSaving] = useState(false);
+  const [savedOk, setSavedOk] = useState(false);
   const [deleted, setDeleted] = useState(false);
 
   const handleSave = async () => {
     setSaving(true);
+    setSavedOk(false);
     try {
-      await fetch(`/api/admin/products/${product.id}`, {
+      const res = await fetch(`/api/admin/products/${product.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ stockQuantity: stock, basePrice }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to update product");
+      }
+      setSavedOk(true);
+      setTimeout(() => setSavedOk(false), 2000);
       router.refresh();
-    } catch (e) {
-      alert("Failed to update product");
+    } catch (e: any) {
+      alert(e.message || "Failed to update product");
     } finally {
       setSaving(false);
     }
@@ -47,11 +54,21 @@ export default function ProductRow({ product }: ProductRowProps) {
   const handleDelete = async () => {
     if (!confirm(`Are you sure you want to delete "${product.name}"?`)) return;
     try {
-      await fetch(`/api/admin/products/${product.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/products/${product.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (res.status === 409 && data.archivedInstead) {
+        setStock(0);
+        alert(data.error);
+        router.refresh();
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete product");
+      }
       setDeleted(true);
       router.refresh();
-    } catch (e) {
-      alert("Failed to delete product");
+    } catch (e: any) {
+      alert(e.message || "Failed to delete product");
     }
   };
 
@@ -97,26 +114,41 @@ export default function ProductRow({ product }: ProductRowProps) {
       <td className="py-3.5 px-4">
         <input
           type="number"
+          min={0}
           value={stock}
-          onChange={(e) => setStock(parseInt(e.target.value) || 0)}
+          onChange={(e) => setStock(Math.max(0, parseInt(e.target.value) || 0))}
           className={`w-20 px-2 py-1 border rounded text-xs font-bold ${
             stock <= 3 ? "border-red-300 bg-red-50 text-red-700" : "border-slate-300"
           }`}
         />
-        {stock <= 3 && (
-          <span className="block text-[10px] text-red-500 font-semibold mt-0.5">Low Stock</span>
-        )}
+        {stock <= 0 ? (
+          <span className="block text-[10px] text-red-600 font-bold mt-0.5">Out of Stock</span>
+        ) : stock <= 3 ? (
+          <span className="block text-[10px] text-amber-600 font-semibold mt-0.5">Low Stock</span>
+        ) : null}
       </td>
 
-      <td className="py-3.5 px-6 text-right space-x-2">
+      <td className="py-3.5 px-6 text-right space-x-1.5 whitespace-nowrap">
         <button
           onClick={handleSave}
           disabled={saving}
-          className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1B2A4A] hover:bg-[#F15A24] text-white rounded-lg text-xs font-semibold transition-colors"
+          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            savedOk
+              ? "bg-emerald-600 text-white"
+              : "bg-[#1B2A4A] hover:bg-[#F15A24] text-white"
+          }`}
         >
-          <Save className="w-3.5 h-3.5" />
-          <span>{saving ? "Saving" : "Save"}</span>
+          {savedOk ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+          <span>{saving ? "Saving" : savedOk ? "Saved" : "Save"}</span>
         </button>
+
+        <Link
+          href={`/admin/products/${product.id}/edit`}
+          className="inline-flex items-center gap-1 p-1.5 rounded-lg border border-slate-200 text-[#1B2A4A] hover:bg-orange-50 hover:border-orange-200 hover:text-[#F15A24] transition-colors"
+          title="Full Edit Product"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+        </Link>
 
         <Link
           href={`/product/${product.slug}`}
@@ -129,7 +161,7 @@ export default function ProductRow({ product }: ProductRowProps) {
 
         <button
           onClick={handleDelete}
-          className="inline-flex items-center gap-1 p-1.5 rounded-lg border border-red-200 text-red-500 hover:text-white hover:bg-red-600 transition-colors"
+          className="inline-flex items-center gap-1 p-1.5 rounded-lg border border-red-200 text-red-500 hover:text-white hover:bg-red-600 transition-colors cursor-pointer"
           title="Delete Product"
         >
           <Trash2 className="w-3.5 h-3.5" />

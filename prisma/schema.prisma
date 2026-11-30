@@ -37,6 +37,7 @@ model Product {
   images          ProductImage[]
   variants        ProductVariant[]
   orderItems      OrderItem[]
+  reviews         ProductReview[]
 }
 
 // 2. PRODUCT IMAGES
@@ -140,4 +141,28 @@ model EyeTestAppointment {
   status          String   @default("PENDING") // "PENDING" | "CONFIRMED" | "COMPLETED" | "CANCELLED"
   notes           String?
   createdAt       DateTime @default(now())
+}
+
+// 9. CUSTOMER CONTACT INQUIRIES
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  contact   String
+  subject   String   @default("Order Inquiry")
+  message   String
+  status    String   @default("UNREAD") // "UNREAD" | "RESOLVED"
+  createdAt DateTime @default(now())
+}
+
+// 10. CUSTOMER PRODUCT REVIEWS
+model ProductReview {
+  id         String   @id @default(cuid())
+  productId  String
+  authorName String
+  city       String   @default("Mianwali")
+  rating     Int      @default(5)
+  comment    String
+  createdAt  DateTime @default(now())
+
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 }

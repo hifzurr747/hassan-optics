@@ -2,6 +2,23 @@ import ShopPage from "../shop/page";
 
 export const dynamic = "force-dynamic";
 
-export default function ContactLensesPage() {
-  return <ShopPage searchParams={Promise.resolve({ category: "contact-lenses" })} />;
+interface ContactLensesPageProps {
+  searchParams: Promise<{
+    shape?: string;
+    gender?: string;
+    sort?: string;
+    search?: string;
+  }>;
+}
+
+export default async function ContactLensesPage({ searchParams }: ContactLensesPageProps) {
+  const params = await searchParams;
+  return (
+    <ShopPage
+      searchParams={Promise.resolve({
+        ...params,
+        category: "contact-lenses",
+      })}
+    />
+  );
 }
